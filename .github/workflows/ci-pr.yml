@@ -17,21 +17,24 @@ jobs:
   mobile-ci:
     name: Mobile (Flutter & Android Debug APK)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: apps/mobile
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 21
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: "3.47.5"
           channel: stable
@@ -52,18 +55,122 @@ jobs:
       - name: Build Android debug APK
         run: flutter build apk --debug
 
+      - name: Verify debug APK metadata and generate SHA-256 checksum
+        id: apk_verify
+        run: |
+          set -euo pipefail
+          APK_PATH="build/app/outputs/flutter-apk/app-debug.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: Expected debug APK not found at $APK_PATH" >&2
+            exit 1
+          fi
+          APK_SIZE=$(stat -c%s "$APK_PATH")
+          if [ "$APK_SIZE" -le 0 ]; then
+            echo "ERROR: Debug APK size must be positive, got $APK_SIZE" >&2
+            exit 1
+          fi
+
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          AAPT_BIN=$(find "$SDK_DIR/build-tools" -name aapt -type f 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$AAPT_BIN" ]; then
+            echo "ERROR: aapt not found under $SDK_DIR/build-tools" >&2
+            exit 1
+          fi
+
+          BADGING=$("$AAPT_BIN" dump badging "$APK_PATH")
+          echo "$BADGING" | grep -q "package: name='com.zidanardi.monetra'"
+          echo "$BADGING" | grep -q "versionCode='1'"
+          echo "$BADGING" | grep -q "versionName='1.0.0'"
+          echo "$BADGING" | grep -q "application-label:'MONETRA'"
+          echo "$BADGING" | grep -q "^application-debuggable$"
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          ARTIFACT_NAME="monetra-android-debug-${SHORT_SHA}"
+          STAGE_DIR="/tmp/monetra-apk-artifact"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+
+          cp "$APK_PATH" "$STAGE_DIR/app-debug.apk"
+          (
+            cd "$STAGE_DIR"
+            sha256sum app-debug.apk > app-debug.apk.sha256
+            sha256sum -c app-debug.apk.sha256
+          )
+          APK_SHA256=$(awk '{print $1}' "$STAGE_DIR/app-debug.apk.sha256")
+
+          cat > "$STAGE_DIR/BUILD_METADATA.txt" <<EOF
+          artifact_name=${ARTIFACT_NAME}
+          commit_sha=${GITHUB_SHA}
+          commit_short_sha=${SHORT_SHA}
+          application_id=com.zidanardi.monetra
+          application_label=MONETRA
+          version_name=1.0.0
+          version_code=1
+          build_type=debug
+          apk_size_bytes=${APK_SIZE}
+          apk_sha256=${APK_SHA256}
+          built_at_utc=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          EOF
+
+          echo "Verified debug APK: package=com.zidanardi.monetra version=1.0.0+1 size=${APK_SIZE} sha256=${APK_SHA256}"
+          {
+            echo "short_sha=${SHORT_SHA}"
+            echo "artifact_name=${ARTIFACT_NAME}"
+            echo "apk_sha256=${APK_SHA256}"
+            echo "apk_size=${APK_SIZE}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload Android debug APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.apk_verify.outputs.artifact_name }}
+          path: |
+            /tmp/monetra-apk-artifact/app-debug.apk
+            /tmp/monetra-apk-artifact/app-debug.apk.sha256
+            /tmp/monetra-apk-artifact/BUILD_METADATA.txt
+          if-no-files-found: error
+          retention-days: 7
+
   api-ci:
     name: Core API (Go + Fiber)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: monetra_test
+          POSTGRES_USER: monetra_ci_test
+          POSTGRES_PASSWORD: monetra_ci_ephemeral_only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd="pg_isready -U monetra_ci_test -d monetra_test"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+          --health-start-period=5s
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+          --health-start-period=3s
     defaults:
       run:
         working-directory: services/api
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.1"
           cache-dependency-path: services/api/go.sum
@@ -83,8 +190,51 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
-      - name: Run unit tests
-        run: go test -v ./...
+      - name: Verify integration test environment and service connectivity
+        env:
+          MONETRA_TEST_DATABASE_URL: postgres://monetra_ci_test:monetra_ci_ephemeral_only@127.0.0.1:5432/monetra_test?sslmode=disable
+          MONETRA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+        run: |
+          set -euo pipefail
+          gcc --version | head -n 1
+          python3 ../../scripts/verify_go_test_json.py --self-test
+          python3 - <<'PY'
+          import os, socket
+          from urllib.parse import urlparse
+
+          db_url = os.environ.get("MONETRA_TEST_DATABASE_URL", "").strip()
+          redis_url = os.environ.get("MONETRA_TEST_REDIS_URL", "").strip()
+          if not db_url or not redis_url:
+              raise SystemExit("ERROR: MONETRA_TEST_DATABASE_URL and MONETRA_TEST_REDIS_URL are mandatory in CI")
+
+          db = urlparse(db_url)
+          if db.path.lstrip("/") != "monetra_test":
+              raise SystemExit(f"ERROR: MONETRA_TEST_DATABASE_URL must target monetra_test, got {db.path!r}")
+          r = urlparse(redis_url)
+
+          with socket.create_connection((db.hostname or "127.0.0.1", db.port or 5432), timeout=3):
+              pass
+          with socket.create_connection((r.hostname or "127.0.0.1", r.port or 6379), timeout=3) as s:
+              s.sendall(b"*1\r\n$4\r\nPING\r\n")
+              resp = s.recv(64)
+              if not resp.startswith(b"+PONG"):
+                  raise SystemExit(f"ERROR: Unexpected Redis PING response: {resp!r}")
+          print("CI service connectivity verified: postgres(127.0.0.1:5432/monetra_test)=OK redis(127.0.0.1:6379)=PONG")
+          PY
+
+      - name: Run unit, integration, and race-detection tests
+        env:
+          MONETRA_TEST_DATABASE_URL: postgres://monetra_ci_test:monetra_ci_ephemeral_only@127.0.0.1:5432/monetra_test?sslmode=disable
+          MONETRA_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+        run: |
+          set +e
+          CGO_ENABLED=1 go test -race -count=1 -json ./... > /tmp/monetra-go-test.jsonl
+          go_exit=$?
+          set -e
+          python3 ../../scripts/verify_go_test_json.py /tmp/monetra-go-test.jsonl
+          if [ "$go_exit" -ne 0 ]; then
+            exit "$go_exit"
+          fi
 
       - name: Verify build
         run: go build ./...
@@ -92,15 +242,18 @@ jobs:
   ai-service-ci:
     name: AI Service (Python 3.12 + FastAPI)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: services/ai-service
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -122,12 +275,15 @@ jobs:
   infra-ci:
     name: Infrastructure (Docker Compose Validation)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: infrastructure
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Validate Docker Compose configuration
         run: docker compose --env-file ../.env.example -f compose.yaml config -q
