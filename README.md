@@ -2,15 +2,15 @@
 
 **AI-Powered Personal Finance Intelligence Ecosystem**
 
-> **Repository Status:** Sprint 2 — Core Backend & Authentication Foundation. PostgreSQL/Redis clients, SQL migrations (`users`, `auth_sessions`), Argon2id + HS256 JWT authentication, rate limiting, and Flutter `ApiClient` foundation are in place. Financial ledger and AI business features are not implemented yet.
+> **Repository Status:** Sprint 2 **CLOSED** ([SPRINT_02_CLOSURE_REPORT.md](docs/development/SPRINT_02_CLOSURE_REPORT.md)) | **Sprint 2.1 — CI/CD & Repository Hardening** active. PostgreSQL/Redis clients, SQL migrations (`users`, `auth_sessions`), hardened Argon2id + HS256 JWT authentication, rate limiting, Flutter `ApiClient` foundation, live CI PostgreSQL/Redis race-tested integration, and automated 7-day debug APK workflow artifacts are in place. Financial ledger and AI business features begin in Sprint 3.
 
 ## Architecture Overview
 
 - **Mobile (`apps/mobile`):** Flutter + Dart, Riverpod, GoRouter (`com.zidanardi.monetra`), typed `ApiClient` (`--dart-define=API_BASE_URL`)
 - **Core API (`services/api`):** Go + Fiber Modular Monolith (`/health`, `/ready`, `/api/v1/auth/*`, `/api/v1/users/me`), `pgxpool`, `go-redis`, `goose/v3` SQL migrations
 - **AI Service (`services/ai-service`):** Python 3.12 + FastAPI (`/health`, `/ready`, `/internal/v1/status`, `X-Internal-API-Key` auth)
-- **Infrastructure (`infrastructure`):** Docker Compose for PostgreSQL 16 and Redis 7
-- **CI (`.github/workflows/ci-pr.yml`):** Pull-request validation for Mobile, Go API, Python AI service, and Docker Compose
+- **Infrastructure (`infrastructure`):** Docker Compose for PostgreSQL 16 and Redis 7 (native Ubuntu 24.04 WSL2 used for local backend runtime)
+- **CI (`.github/workflows/ci-pr.yml`):** Pull-request & `main` validation for Mobile (with downloadable `monetra-android-debug-<short-sha>` APK + SHA-256 artifact), Go API (ephemeral Postgres 16 + Redis 7 + `-race`), Python AI service, and Docker Compose — see [.github/workflows/README.md](.github/workflows/README.md)
 
 ## Quick Start (Local Development)
 
