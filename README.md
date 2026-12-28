@@ -2,42 +2,24 @@
 
 **AI-Powered Personal Finance Intelligence Ecosystem**
 
-> **Repository Status:** Phase 0 (Foundation Preparation). This repository currently contains the monorepo structure, documentation, ADRs, security hygiene, and GitHub templates. Application source code is not implemented yet.
+> **Repository Status:** Sprint 2 — Core Backend & Authentication Foundation. PostgreSQL/Redis clients, SQL migrations (`users`, `auth_sessions`), Argon2id + HS256 JWT authentication, rate limiting, and Flutter `ApiClient` foundation are in place. Financial ledger and AI business features are not implemented yet.
 
-## Overview
+## Architecture Overview
 
-MONETRA is a Modular Monolith personal finance platform built with Feature-first Clean Architecture:
+- **Mobile (`apps/mobile`):** Flutter + Dart, Riverpod, GoRouter (`com.zidanardi.monetra`), typed `ApiClient` (`--dart-define=API_BASE_URL`)
+- **Core API (`services/api`):** Go + Fiber Modular Monolith (`/health`, `/ready`, `/api/v1/auth/*`, `/api/v1/users/me`), `pgxpool`, `go-redis`, `goose/v3` SQL migrations
+- **AI Service (`services/ai-service`):** Python 3.12 + FastAPI (`/health`, `/ready`, `/internal/v1/status`, `X-Internal-API-Key` auth)
+- **Infrastructure (`infrastructure`):** Docker Compose for PostgreSQL 16 and Redis 7
+- **CI (`.github/workflows/ci-pr.yml`):** Pull-request validation for Mobile, Go API, Python AI service, and Docker Compose
 
-- **Mobile (`apps/mobile`):** Flutter + Dart, Riverpod, GoRouter *(planned)*
-- **Core API (`services/api`):** Go + Fiber Modular Monolith *(planned)*
-- **AI Service (`services/ai-service`):** Python 3.12 + FastAPI *(planned)*
-- **Data & Cache (`infrastructure`):** PostgreSQL, Redis, Docker *(planned)*
-- **CI/CD & Release (`.github/workflows`):** GitHub Actions with HYBRID release strategy *(planned)*
+## Quick Start (Local Development)
 
-## Repository Structure
+Copy `.env.example` to `.env` before running services locally (never commit `.env`):
 
-```text
-monetra/
-├── apps/
-│   └── mobile/          # Flutter mobile client (planned)
-├── services/
-│   ├── api/             # Go + Fiber core backend (planned)
-│   └── ai-service/      # Python 3.12 + FastAPI AI service (planned)
-├── packages/
-│   └── shared/          # Shared schemas & API contracts (planned)
-├── infrastructure/      # Docker, PostgreSQL, Redis setup (planned)
-├── docs/
-│   ├── architecture/    # System architecture & approved tech stack
-│   ├── development/     # Scrum framework, DoR, DoD, sprint template
-│   ├── adr/             # Architecture Decision Records
-│   └── security/        # Security & secret hygiene policy
-├── scripts/             # Automation & developer helper scripts (planned)
-├── .github/             # Issue/PR templates & planned CI/CD workflows
-├── .gitignore
-├── .env.example
-├── ROADMAP.md
-└── README.md
-```
+1. **Infrastructure:** See [infrastructure/README.md](infrastructure/README.md) *(requires Docker Engine running)*.
+2. **Core API & Migrations:** See [services/api/README.md](services/api/README.md).
+3. **AI Service:** See [services/ai-service/README.md](services/ai-service/README.md).
+4. **Mobile App:** See [apps/mobile/README.md](apps/mobile/README.md).
 
 ## Key Documentation
 
